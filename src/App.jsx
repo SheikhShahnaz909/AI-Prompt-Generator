@@ -95,15 +95,30 @@ export default function App() {
         method:"POST", headers:{"Content-Type":"application/json"},
         body: JSON.stringify({ category:activeCat?.label, promptType:ptype, tone, length, topic, lengthInstruction:activeLen?.rule }),
       });
-      const data = await res.json();
-      if (data.error) { setError(data.error); }
-      else {
-        setResult(data.result);
-        const entry = { id:Date.now(), prompt:data.result, topic, category:activeCat?.label, icon:activeCat?.icon, tone, length, time:new Date().toLocaleTimeString() };
-        setHistory(prev=>[entry,...prev].slice(0,10));
-        showToast("✨ Prompt generated!");
+      
+      const contentType = res.headers.get("Content-Type");
+      if (contentType && contentType.includes("application/json")) {
+        const data = await res.json();
+        if (data.error) throw new Error(data.error);
       }
-    } catch { setError("Cannot connect to backend. Run 'node server.js' first."); }
+
+      if (!res.ok) throw new Error(`Server error: ${res.status}`);
+
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder("utf-8");
+      let generated = "";
+      
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        generated += decoder.decode(value, { stream: true });
+        setResult(generated);
+      }
+      
+      const entry = { id:Date.now(), prompt:generated, topic, category:activeCat?.label, icon:activeCat?.icon, tone, length, time:new Date().toLocaleTimeString() };
+      setHistory(prev=>[entry,...prev].slice(0,10));
+      showToast("✨ Prompt generated!");
+    } catch (err) { setError(err.message || "Cannot connect to backend. Run 'node server.js' first."); }
     finally { setLoading(false); }
   };
 

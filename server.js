@@ -47,7 +47,7 @@ Return ONLY the prompt text. Do not explain anything.
       body: JSON.stringify({
         model: "phi3:mini",
         prompt: prompt,
-        stream: false,
+        stream: true,
         options: {
           temperature: 0.7,
           num_predict: 200
@@ -59,11 +59,32 @@ Return ONLY the prompt text. Do not explain anything.
       throw new Error(`Ollama API error: ${response.status}`);
     }
 
-    const data = await response.json();
+    res.setHeader("Content-Type", "text/plain; charset=utf-8");
+    res.setHeader("Transfer-Encoding", "chunked");
 
-    res.json({
-      result: data.response
-    });
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder("utf-8");
+    
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      
+      const text = decoder.decode(value, { stream: true });
+      const lines = text.split('\\n').filter(Boolean);
+      
+      for (const line of lines) {
+        try {
+          const obj = JSON.parse(line);
+          if (obj.response) {
+            res.write(obj.response);
+          }
+        } catch (e) {
+          // Ignore incomplete JSON chunks, Ollama sends newline separated JSON objects
+        }
+      }
+    }
+    
+    res.end();
 
   } catch (err) {
     console.error("FULL ERROR:", err);
